@@ -46,6 +46,56 @@ func TestAddRejectsEmptyTitleWithoutModifyingDatabase(t *testing.T) {
 	}
 }
 
+func TestAddRejectsTitlesWithOutputDelimitersWithoutModifyingDatabase(t *testing.T) {
+	binary := buildCLI(t)
+	database := filepath.Join(t.TempDir(), "todos.json")
+
+	stdout, stderr, err := runCLI(t, binary, database, "add", "Keep me")
+	assertCommandResult(t, stdout, stderr, err, "added 1\n", "", true)
+	wantDatabase, err := os.ReadFile(database)
+	if err != nil {
+		t.Fatalf("read database before invalid adds: %v", err)
+	}
+
+	for _, title := range []string{"two\nlines", "two\tfields"} {
+		stdout, stderr, err = runCLI(t, binary, database, "add", title)
+		assertCommandResult(t, stdout, stderr, err, "", "title must not contain tabs or newlines\n", false)
+
+		gotDatabase, err := os.ReadFile(database)
+		if err != nil {
+			t.Fatalf("read database after invalid add: %v", err)
+		}
+		if !bytes.Equal(gotDatabase, wantDatabase) {
+			t.Fatalf("database changed after invalid add %q:\nwant %q\n got %q", title, wantDatabase, gotDatabase)
+		}
+	}
+}
+
+func TestListPrintsPersistedTodosInIDOrder(t *testing.T) {
+	binary := buildCLI(t)
+	database := filepath.Join(t.TempDir(), "todos.json")
+	if err := os.WriteFile(database, []byte(`[{"id":2,"status":"active","title":"Second"},{"id":1,"status":"active","title":"First"}]`), 0o600); err != nil {
+		t.Fatalf("write out-of-order database: %v", err)
+	}
+
+	stdout, stderr, err := runCLI(t, binary, database, "list")
+	assertCommandResult(t, stdout, stderr, err, "1\tactive\tFirst\n2\tactive\tSecond\n", "", true)
+}
+
+func TestAddTreatsExistingEmptyDatabaseAsNew(t *testing.T) {
+	binary := buildCLI(t)
+	database := filepath.Join(t.TempDir(), "todos.json")
+	if err := os.WriteFile(database, nil, 0o600); err != nil {
+		t.Fatalf("create empty database: %v", err)
+	}
+
+	stdout, stderr, err := runCLI(t, binary, database, "add", "Buy milk")
+	assertCommandResult(t, stdout, stderr, err, "added 1\n", "", true)
+
+	stdout, stderr, err = runCLI(t, binary, database, "list")
+	assertCommandResult(t, stdout, stderr, err, "1\tactive\tBuy milk\n", "", true)
+}
+
 func buildCLI(t *testing.T) string {
 	t.Helper()
 	name := "todo"

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -47,6 +48,9 @@ func add(database, title string, stdout io.Writer) error {
 	if title == "" {
 		return errors.New("title must not be empty")
 	}
+	if strings.ContainsAny(title, "\t\r\n") {
+		return errors.New("title must not contain tabs or newlines")
+	}
 
 	todos, err := load(database)
 	if err != nil {
@@ -66,6 +70,9 @@ func list(database string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	sort.SliceStable(todos, func(i, j int) bool {
+		return todos[i].ID < todos[j].ID
+	})
 	for _, item := range todos {
 		fmt.Fprintf(stdout, "%d\t%s\t%s\n", item.ID, item.Status, item.Title)
 	}
@@ -86,7 +93,9 @@ func load(database string) ([]todo, error) {
 	defer file.Close()
 
 	var todos []todo
-	if err := json.NewDecoder(file).Decode(&todos); err != nil {
+	if err := json.NewDecoder(file).Decode(&todos); errors.Is(err, io.EOF) {
+		return nil, nil
+	} else if err != nil {
 		return nil, fmt.Errorf("read database: %w", err)
 	}
 	return todos, nil
